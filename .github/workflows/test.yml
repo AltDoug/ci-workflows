@@ -21,11 +21,13 @@ name: test
 # pick-runner. Commands run in bash on every OS (Git Bash on Windows).
 #
 # notes-skip (default true): on a pull request that changes ONLY notes — files
-# under docs/ or a root-level *.md — the toolchain setup and the command are
-# skipped and the job still reports green, so a required check is satisfied
-# and a notes PR costs seconds, not a full test run. Any other changed path,
-# a push, a manual run or a gate error runs the tests. Set `notes-skip: false`
-# in a repo whose tests read docs/ or a root *.md.
+# under docs/, a root-level *.md, or a *.md in a .planning/ folder at any depth —
+# the toolchain setup and the command are skipped and the job still reports
+# green, so a required check is satisfied and a notes PR costs seconds, not a
+# full test run. Any other changed path, a planning note that goes away or is
+# renamed (a test may ask whether it is there), a push, a manual run or a gate
+# error runs the tests. Set `notes-skip: false` in a repo whose tests read what
+# these files say.
 
 on:
   workflow_call:
@@ -58,7 +60,7 @@ on:
         type: number
         default: 20
       notes-skip:
-        description: skip setup + command on pull requests that change only docs/ or root *.md
+        description: skip setup + command on pull requests that change only docs/, root *.md or .planning/**/*.md
         type: boolean
         default: true
 
@@ -90,14 +92,20 @@ jobs:
           code=true
           if [ "$NOTES_SKIP" = true ] && [ "$EVENT" = pull_request ] \
              && git rev-parse -q --verify 'HEAD^2' >/dev/null \
-             && files=$(git diff --name-only 'HEAD^1' HEAD) && [ -n "$files" ]; then
+             && files=$(git diff --name-status --no-renames 'HEAD^1' HEAD) && [ -n "$files" ]; then
             code=false
-            while IFS= read -r f; do
-              case "$f" in docs/*) ;; */*) code=true ;; *.md) ;; *) code=true ;; esac
+            while IFS=$'\t' read -r how f; do
+              case "$f" in
+                docs/*) ;;
+                .planning/*.md|*/.planning/*.md) [ "$how" != D ] || code=true ;;
+                */*) code=true ;;
+                *.md) ;;
+                *) code=true ;;
+              esac
             done <<<"$files"
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" = true ]; then echo "notes gate: running the tests"; else echo "::notice title=notes gate::only docs/ or root *.md changed — setup and tests skipped"; fi
+          if [ "$code" = true ]; then echo "notes gate: running the tests"; else echo "::notice title=notes gate::only notes changed — setup and tests skipped"; fi
 
       - if: steps.gate.outputs.code == 'true' && contains(format(' {0} ', inputs.setup), ' uv ')
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
